@@ -1,0 +1,23 @@
+{
+  "name": "miturnero-whatsapp",
+  "version": "1.0.0",
+  "description": "Servicio Node.js que conecta el WhatsApp de cada barbería (via QR, sin WhatsApp Business) y envía los recordatorios automáticos de turnos de Mi Turnero.",
+  "main": "src/index.js",
+  "private": true,
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^6.7.9",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "mysql2": "^3.11.0",
+    "node-cron": "^3.0.3",
+    "pino": "^9.3.2",
+    "qrcode": "^1.5.4"
+  }
+}
