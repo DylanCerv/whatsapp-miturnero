@@ -63,31 +63,50 @@ pm2 logs miturnero-whatsapp
 pm2 restart miturnero-whatsapp
 ```
 
-## 4. Conectar PHP con este servicio
+En el log debería verse algo como:
+`Servicio de WhatsApp escuchando en http://0.0.0.0:4001`
 
-En `app/config/config.php` ya están definidas:
+## 4. Abrir el puerto en el firewall del VPS
 
-```php
-define('NODE_WHATSAPP_URL', 'http://127.0.0.1:4001');
-define('NODE_WHATSAPP_API_KEY', '...');
+PHP (Hostinger) tiene que llegar al VPS por el puerto `4001`. Ejemplo con UFW:
+
+```bash
+sudo ufw allow 4001/tcp
+sudo ufw reload
 ```
 
-Si PHP y este servicio corren en **el mismo servidor**, no hay que tocar nada más
-(el servicio solo escucha en `127.0.0.1`, no queda expuesto a internet).
+Ideal: restringir solo a IPs de Hostinger si las conocés. La API igual exige `x-api-key`.
 
-Si corrieran en servidores distintos, cambiá `NODE_WHATSAPP_URL` por la IP privada
-del VPS y abrí el puerto solo para la IP del servidor de PHP (nunca lo dejes abierto
-a todo internet, ya que da acceso a enviar WhatsApps).
+## 5. Conectar PHP (Hostinger) con el VPS
+
+En `app/config/config.php` del hosting (producción):
+
+```php
+define('NODE_WHATSAPP_URL', 'http://IP_PUBLICA_DEL_VPS:4001');
+define('NODE_WHATSAPP_API_KEY', 'la-misma-del-.env');
+```
+
+Ejemplo real: si tu VPS es `203.0.113.45`, queda:
+`define('NODE_WHATSAPP_URL', 'http://203.0.113.45:4001');`
+
+En local (XAMPP + Node en la misma PC) podés seguir usando `http://127.0.0.1:4001`.
+
+### Checklist rápido VPS
+1. `.env` del VPS con `HOST=0.0.0.0` y `DB_HOST=srv1319.hstgr.io`
+2. `pm2 restart miturnero-whatsapp`
+3. Puerto 4001 abierto en el firewall
+4. IP del VPS habilitada en Hostinger → Bases de datos → Acceso remoto
+5. `NODE_WHATSAPP_URL` en `config.php` de producción apunta a `http://IP_VPS:4001`
+6. Probar: `curl http://IP_VPS:4001/health` → debe devolver `{"ok":true}`
 
 ## 5. Usarlo
 
 1. En el panel: `Personalizar → WhatsApp Recordatorios → Conectar WhatsApp`.
 2. Se muestra un QR. Se escanea desde **el WhatsApp del celular de la barbería**
    (Ajustes → Dispositivos vinculados → Vincular dispositivo).
-3. Al conectar, el servicio manda un mensaje de confirmación a ese mismo número.
-4. Se activa el toggle "Recordatorio automático" y se elige la anticipación
-   (30 min / 1 h / 2 h).
-5. Cada minuto, el servicio revisa los turnos de todas las sucursales conectadas
+3. Cuando el badge diga “Conectado”, activá el toggle de recordatorio y elegí
+   la anticipación (30 min / 1 h / 2 h).
+4. Cada minuto, el servicio revisa los turnos de todas las sucursales conectadas
    y manda el recordatorio cuando corresponde (no repite el mismo turno dos veces).
 
 ## Notas y límites importantes
