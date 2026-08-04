@@ -97,24 +97,12 @@ function buildReminderMessage(customTemplate, data) {
   const lines = [
     `Hola ${data.cliente} 👋`,
     '',
-    `Te recordamos tu turno en *${data.empresa}*.`,
+    `Te recordamos que tenés un turno en *${data.empresa}* a las *${data.hora}*.`,
     '',
-    '📋 *Detalle de tu reserva*',
-    `• N° Reserva: *${data.reserva}*`,
-    `• Fecha: ${data.fecha}`,
-    `• Hora: ${data.hora}`,
+    `N° Reserva: *${data.reserva}*`,
+    '',
+    '¡Te esperamos!',
   ];
-
-  if (data.servicio) lines.push(`• Servicio: ${data.servicio}`);
-  if (data.profesional) lines.push(`• Profesional: ${data.profesional}`);
-
-  lines.push('');
-  if (data.direccion) {
-    lines.push(`📍 Te esperamos en: ${data.direccion}`);
-    lines.push('');
-  }
-  lines.push('Presentá el N° de reserva al llegar.');
-  lines.push('¡Te esperamos!');
 
   return lines.join('\n');
 }
