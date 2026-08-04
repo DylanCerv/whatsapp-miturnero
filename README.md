@@ -16,12 +16,15 @@ necesita:
 - Un proceso corriendo siempre (PM2 se encarga de reiniciarlo si se cae o si el VPS reinicia)
 - Acceso a la misma base de datos MySQL de Mi Turnero
 
-## 1. Base de datos (ya hecho)
+## 1. Base de datos
 
-Las tablas `whatsapp_sessions` y `whatsapp_reminder_log` ya fueron creadas en la base
-de datos de producción (`migrations/001_whatsapp_tables.sql` ya se ejecutó). No hace
-falta correrlo de nuevo. Si alguna vez necesitás recrearlas en otra base, ese es el
-script a usar.
+- `migrations/001_whatsapp_tables.sql` → sesiones y log de recordatorios
+- `migrations/002_sucursal_country_timezone.sql` → catálogo `app_countries` + `sucursales.country_id`
+
+Cada sucursal elige su país (Argentina, Ecuador, etc.) en **Personalizar → WhatsApp**.
+El cron calcula la ventana de envío con la zona IANA de ese país (no con UTC del MySQL).
+
+Si agregás un país nuevo, insertalo en `app_countries` con su `timezone` IANA.
 
 ## 2. Instalar en el VPS
 
