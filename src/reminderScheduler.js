@@ -217,12 +217,12 @@ async function runOnce() {
     const nowLocal = nowInTimeZone(timezone);
     const reminderMinutes = row.reminder_minutes || 60;
 
-    logger.info(
-      `[Recordatorio] Sucursal ${row.sucursalId} (${row.country_name || timezone}): ` +
-        `hora local ${nowLocal}. Buscando turnos que empiezan dentro de los próximos ${reminderMinutes} minutos ` +
-        `(sin recordatorio enviado)` +
-        (FORCE_TEST_MODE ? ' [MODO PRUEBA]' : '')
-    );
+    // logger.info(
+    //   `[Recordatorio] Sucursal ${row.sucursalId} (${row.country_name || timezone}): ` +
+    //     `hora local ${nowLocal}. Buscando turnos que empiezan dentro de los próximos ${reminderMinutes} minutos ` +
+    //     `(sin recordatorio enviado)` +
+    //     (FORCE_TEST_MODE ? ' [MODO PRUEBA]' : '')
+    // );
 
     let reservas = [];
     try {
@@ -233,7 +233,7 @@ async function runOnce() {
     }
 
     if (!reservas.length) {
-      logger.info(`[Recordatorio] Sucursal ${row.sucursalId}: ningún turno para recordar ahora.`);
+      logger.info(`[Recordatorio] Sucursal ${row.sucursalId}: ningun turno para recordar ahora.`);
       continue;
     }
 
