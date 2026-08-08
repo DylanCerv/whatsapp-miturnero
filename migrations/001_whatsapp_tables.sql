@@ -17,11 +17,11 @@ CREATE TABLE IF NOT EXISTS `whatsapp_sessions` (
 
 CREATE TABLE IF NOT EXISTS `whatsapp_reminder_log` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
-  `reserva_detalle_id` INT UNSIGNED NOT NULL,
+  `reserva_id` INT UNSIGNED NOT NULL,
   `sucursalId` INT UNSIGNED NOT NULL,
   `status` ENUM('sent','failed') NOT NULL,
   `error` TEXT DEFAULT NULL,
   `sent_at` DATETIME NOT NULL,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_whatsapp_reminder_detalle` (`reserva_detalle_id`)
+  UNIQUE KEY `uq_whatsapp_reminder_reserva` (`reserva_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

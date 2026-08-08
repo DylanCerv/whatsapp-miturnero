@@ -124,7 +124,7 @@ async function startSession(sucursalId, { silent = false } = {}) {
     browser: Browsers.ubuntu('Chrome'),
     syncFullHistory: false,
     markOnlineOnConnect: false,
-    logger: logger.child({ module: 'baileys', sucursalId: key }),
+    logger: logger.forBaileys({ module: 'baileys', sucursalId: key }),
     getMessage: async () => undefined,
   });
 

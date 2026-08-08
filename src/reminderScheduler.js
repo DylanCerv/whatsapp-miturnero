@@ -4,17 +4,11 @@ const logger = require('./logger');
 const manager = require('./whatsappManager');
 const { nowInTimeZone } = require('./timezone');
 
-// Coincide con format_id(..., 'reserva') de PHP (base 100000, pad 6).
-const RESERVA_ID_BASE = 100000;
-const RESERVA_ID_LENGTH = 6;
-
 const DEFAULT_TIMEZONE = 'America/Argentina/Buenos_Aires';
+
 
 // Turnos "activos": 0 Pendiente, 1 Pagada, 4 Confirmado (se excluyen 2 Cancelado y 3 Finalizado).
 const ACTIVE_STATUSES = [0, 1, 4];
-
-// Ventana en minutos: evita perder el envío si el cron se atrasa unos segundos.
-const WINDOW_MINUTES = 5;
 
 const REMINDER_SELECT = `
   rd.id AS detalleId,
@@ -41,7 +35,7 @@ const REMINDER_JOINS = `
   LEFT JOIN sucursales s ON s.id = r.sucursalId
   LEFT JOIN servicios srv ON srv.id = rd.servicioId
   LEFT JOIN personal p ON p.id = rd.personalId
-  LEFT JOIN whatsapp_reminder_log wl ON wl.reserva_detalle_id = rd.id
+  LEFT JOIN whatsapp_reminder_log wl ON wl.reserva_id = r.id
 `;
 
 // =============================================================================
@@ -65,8 +59,8 @@ function formatHour(reservaStart) {
 }
 
 function formatReservaId(reservaId) {
-  const n = Number(reservaId) || 0;
-  return String(RESERVA_ID_BASE + n).padStart(RESERVA_ID_LENGTH, '0');
+  // Id real de reservas.id (el del calendario), sin sumar base 100000.
+  return String(Number(reservaId) || 0);
 }
 
 function formatFecha(reservaFecha) {
@@ -121,8 +115,8 @@ function reminderDataFromRow(reserva) {
 }
 
 /**
- * Busca turnos que caen entre [nowLocal + (reminderMinutes - WINDOW), nowLocal + reminderMinutes].
- * La ventana mira hacia atrás para no perder el envío si el cron se atrasa unos minutos.
+ * Busca turnos que empiezan entre ahora y ahora + reminderMinutes,
+ * y que todavía no tienen registro en whatsapp_reminder_log.
  * `nowLocal` es la hora de reloj del país de la sucursal (no UTC del servidor MySQL).
  */
 async function findDueReminders(sucursalId, reminderMinutes, nowLocal) {
@@ -133,7 +127,7 @@ async function findDueReminders(sucursalId, reminderMinutes, nowLocal) {
     const reservaId = Number(FORCE_TEST_RESERVA_ID) || 0;
     if (detalleId <= 0 && reservaId <= 0) {
       logger.warn(
-        '[Reminder] FORCE_TEST_MODE ON pero falta ID. Seteá FORCE_TEST_DETALLE_ID o FORCE_TEST_RESERVA_ID. No se envía nada.'
+        '[Recordatorio] Modo prueba activo pero falta el ID. Configurá FORCE_TEST_DETALLE_ID o FORCE_TEST_RESERVA_ID. No se envía nada.'
       );
       return [];
     }
@@ -167,9 +161,7 @@ async function findDueReminders(sucursalId, reminderMinutes, nowLocal) {
     return rows;
   }
 
-  const fromMinutes = Math.max(0, reminderMinutes - WINDOW_MINUTES);
-  const toMinutes = reminderMinutes;
-
+  // Ej: reminder_minutes=60 → cualquier turno que empiece dentro de la próxima hora (si no se envió).
   const [rows] = await db.query(
     `SELECT ${REMINDER_SELECT}
      ${REMINDER_JOINS}
@@ -178,25 +170,27 @@ async function findDueReminders(sucursalId, reminderMinutes, nowLocal) {
        AND (rd.is_sobreturno IS NULL OR rd.is_sobreturno = 0)
        AND wl.id IS NULL
        AND c.telefono IS NOT NULL AND c.telefono <> ''
-       AND TIMESTAMP(rd.reserva_fecha, rd.reserva_start) BETWEEN
-           DATE_ADD(?, INTERVAL ? MINUTE) AND DATE_ADD(?, INTERVAL ? MINUTE)`,
-    [sucursalId, ...ACTIVE_STATUSES, nowLocal, fromMinutes, nowLocal, toMinutes]
+       AND TIMESTAMP(rd.reserva_fecha, rd.reserva_start) > ?
+       AND TIMESTAMP(rd.reserva_fecha, rd.reserva_start) <= DATE_ADD(?, INTERVAL ? MINUTE)`,
+    [sucursalId, ...ACTIVE_STATUSES, nowLocal, nowLocal, reminderMinutes]
   );
 
   return rows;
 }
 
-async function logReminder(detalleId, sucursalId, status, error = null) {
+async function logReminder(reservaId, sucursalId, status, error = null) {
   await db.query(
-    `INSERT INTO whatsapp_reminder_log (reserva_detalle_id, sucursalId, status, error, sent_at)
+    `INSERT INTO whatsapp_reminder_log (reserva_id, sucursalId, status, error, sent_at)
      VALUES (?, ?, ?, ?, NOW())
      ON DUPLICATE KEY UPDATE status = ?, error = ?, sent_at = NOW()`,
-    [detalleId, sucursalId, status, error, status, error]
+    [reservaId, sucursalId, status, error, status, error]
   );
 }
 
 async function runOnce() {
   let sucursales = [];
+
+  // Obtener las sucursales conectadas y con recordatorios habilitados
   try {
     [sucursales] = await db.query(
       `SELECT
@@ -212,7 +206,7 @@ async function runOnce() {
       [DEFAULT_TIMEZONE]
     );
   } catch (e) {
-    logger.error(`[Reminder] Error leyendo whatsapp_sessions: ${e.message}`);
+    logger.error(`[Recordatorio] Error al leer sesiones de WhatsApp: ${e.message}`);
     return;
   }
 
@@ -223,37 +217,63 @@ async function runOnce() {
     const nowLocal = nowInTimeZone(timezone);
     const reminderMinutes = row.reminder_minutes || 60;
 
+    logger.info(
+      `[Recordatorio] Sucursal ${row.sucursalId} (${row.country_name || timezone}): ` +
+        `hora local ${nowLocal}. Buscando turnos que empiezan dentro de los próximos ${reminderMinutes} minutos ` +
+        `(sin recordatorio enviado)` +
+        (FORCE_TEST_MODE ? ' [MODO PRUEBA]' : '')
+    );
+
     let reservas = [];
     try {
       reservas = await findDueReminders(row.sucursalId, reminderMinutes, nowLocal);
     } catch (e) {
-      logger.error(`[Reminder] Error consultando reservas (sucursal ${row.sucursalId}): ${e.message}`);
+      logger.error(`[Recordatorio] Error al consultar reservas (sucursal ${row.sucursalId}): ${e.message}`);
       continue;
     }
 
-    if (reservas.length) {
-      logger.info(
-        `[Reminder] Sucursal ${row.sucursalId} (${row.country_name || timezone}) ` +
-          `now=${nowLocal} window=+${Math.max(0, reminderMinutes - WINDOW_MINUTES)}..+${reminderMinutes}min → ${reservas.length} turno(s)` +
-          (FORCE_TEST_MODE ? ' [FORCE_TEST]' : '')
-      );
+    if (!reservas.length) {
+      logger.info(`[Recordatorio] Sucursal ${row.sucursalId}: ningún turno para recordar ahora.`);
+      continue;
     }
+
+    const idsPendientes = reservas.map((r) => r.reservaId).join(', ');
+    logger.info(
+      `[Recordatorio] Sucursal ${row.sucursalId}: ${reservas.length} turno(s) para enviar. ` +
+        `IDs reserva: ${idsPendientes}`
+    );
+
+    const enviados = [];
+    const fallidos = [];
 
     for (const reserva of reservas) {
       const mensaje = buildReminderMessage(row.message_template, reminderDataFromRow(reserva));
 
       try {
         await manager.sendMessage(row.sucursalId, reserva.cliente_telefono, mensaje);
-        await logReminder(reserva.detalleId, row.sucursalId, 'sent');
-        logger.info(`[Reminder] Enviado a ${reserva.cliente_telefono} (sucursal ${row.sucursalId})`);
+        await logReminder(reserva.reservaId, row.sucursalId, 'sent');
+        enviados.push(reserva.reservaId);
       } catch (e) {
         // Errores de conexión/sesión: no dejar log permanente (bloquea reintentos).
         const transient = /no está conectado|timed out|ECONN|rate.?limit/i.test(e.message || '');
         if (!transient) {
-          await logReminder(reserva.detalleId, row.sucursalId, 'failed', e.message);
+          await logReminder(reserva.reservaId, row.sucursalId, 'failed', e.message);
         }
-        logger.warn(`[Reminder] Falló envío a ${reserva.cliente_telefono}: ${e.message}`);
+        fallidos.push({ id: reserva.reservaId, error: e.message });
       }
+    }
+
+    if (enviados.length) {
+      logger.info(
+        `[Recordatorio] Sucursal ${row.sucursalId} envió ${enviados.length} mensaje(s). ` +
+          `IDs reserva: ${enviados.join(', ')}`
+      );
+    }
+    if (fallidos.length) {
+      logger.warn(
+        `[Recordatorio] Sucursal ${row.sucursalId} falló ${fallidos.length} envío(s). ` +
+          fallidos.map((f) => `reserva ${f.id}: ${f.error}`).join(' | ')
+      );
     }
   }
 }
@@ -262,19 +282,27 @@ function start() {
   if (FORCE_TEST_MODE) {
     // Cada 10 segundos mientras FORCE_TEST_MODE = true
     cron.schedule('*/10 * * * * *', () => {
-      runOnce().catch((e) => logger.error(`[Reminder] Error en ciclo del scheduler: ${e.message}`));
+      runOnce().catch((e) =>
+        logger.error(`[Recordatorio] Error en el ciclo del programador: ${e.message}`)
+      );
     });
     logger.warn(
-      `[Reminder] FORCE_TEST_MODE ON — detalleId=${FORCE_TEST_DETALLE_ID || 0} reservaId=${FORCE_TEST_RESERVA_ID || 0}, cron cada 10s. ` +
-        'Volvé FORCE_TEST_MODE a false y los IDs a 0 después de probar.'
+      `[Recordatorio] Modo prueba activo — detalleId=${FORCE_TEST_DETALLE_ID || 0} ` +
+        `reservaId=${FORCE_TEST_RESERVA_ID || 0}, se revisa cada 10s. ` +
+        'Después de probar, poné FORCE_TEST_MODE en false y los IDs en 0.'
     );
     return;
   }
 
-  cron.schedule('* * * * *', () => {
-    runOnce().catch((e) => logger.error(`[Reminder] Error en ciclo del scheduler: ${e.message}`));
+  cron.schedule('*/10 * * * * *', () => {
+  // cron.schedule('* * * * *', () => {
+    runOnce().catch((e) =>
+      logger.error(`[Recordatorio] Error en el ciclo del programador: ${e.message}`)
+    );
   });
-  logger.info('[Reminder] Scheduler de recordatorios iniciado (cada 1 minuto, TZ por sucursal).');
+  logger.info(
+    '[Recordatorio] Programador iniciado (cada 10 segundos; zona horaria según la sucursal).'
+  );
 }
 
 module.exports = { start, runOnce };
